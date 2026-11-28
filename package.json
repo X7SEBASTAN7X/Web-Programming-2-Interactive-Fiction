@@ -1,0 +1,24 @@
+{
+  "name": "web-programming-2-interactive-fiction",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/X7SEBASTAN7X/Web-Programming-2-Interactive-Fiction.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/X7SEBASTAN7X/Web-Programming-2-Interactive-Fiction/issues"
+  },
+  "homepage": "https://github.com/X7SEBASTAN7X/Web-Programming-2-Interactive-Fiction#readme",
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
+    "husky": "^9.1.7"
+  }
+}
