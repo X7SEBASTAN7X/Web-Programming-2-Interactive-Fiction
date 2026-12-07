@@ -1,3 +1,10 @@
 node_modules
+# keep local secrets out of git
 .env
+# keep generated prisma files out of git
 /src/generated/prisma
+# keep local sqlite files out of git
+*.db
+*.db-journal
+*.db-shm
+*.db-wal

@@ -1,126 +1,100 @@
 # Web Programming 2 - Interactive Fiction
 
-## Setup
+## Requirements
 
-Follow these steps after cloning the repository.
-
-### 1. Install the prerequisites
-
-Install:
-
-- [Node.js](https://nodejs.org/) 20.19 or newer
+- Node.js 20.19 or newer
 - npm (included with Node.js)
 - Git
 
-Check that Node.js and npm are available:
+## Setup and run
 
-```bash
-node --version
-npm --version
-```
-
-### 2. Clone the project
-
-```bash
-git clone https://github.com/X7SEBASTAN7X/Web-Programming-2-Interactive-Fiction.git
-cd Web-Programming-2-Interactive-Fiction
-```
-
-If you already have the project, only change into its directory:
-
-```bash
-cd Web-Programming-2-Interactive-Fiction
-```
-
-### 3. Install the dependencies
+From a clean clone, install dependencies:
 
 ```bash
 npm install
 ```
 
-This installs Prisma, the SQLite adapter, Prisma Client, Commitlint, and Husky. The `prepare` script also activates the Git hooks in `.husky/`.
-
-### 4. Configure the database
-
-The project uses SQLite through Prisma. Create a local `.env` file in the project root if one does not already exist:
+Create a `.env` file in the project root:
 
 ```env
 DATABASE_URL="file:./dev.db"
 ```
 
-Do not commit `.env`; it is already excluded by `.gitignore`.
-
-### 5. Generate Prisma Client
+Generate Prisma Client and apply the committed database migrations:
 
 ```bash
-npx prisma generate
+npm run setup
 ```
 
-The generated client is written to `src/generated/prisma/`. This directory is generated automatically and should not be edited or committed.
-
-### 6. Create and apply the database migration
-
-Run this the first time you set up the project, and whenever the Prisma schema changes during development:
+Start the application:
 
 ```bash
-npx prisma migrate dev --name init
+npm start
 ```
 
-This creates the local SQLite database (`dev.db`) and applies the migration. Use a descriptive name instead of `init` for later schema changes, for example:
+Open <http://localhost:3000>. Set `PORT` to use a different port.
 
-```bash
-npx prisma migrate dev --name add-game-state
+The setup script runs `prisma generate` followed by `prisma migrate deploy`.
+The Prisma 7 schema keeps the SQLite provider in `prisma/schema.prisma`, while
+`prisma7.config.ts` reads `DATABASE_URL` for CLI operations. The application
+uses the `@prisma/adapter-better-sqlite3` driver adapter:
+
+```js
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaClient } from "./generated/prisma/index.js";
+
+const adapter = new PrismaBetterSqlite3({ url: process.env.DATABASE_URL });
+const prisma = new PrismaClient({ adapter });
 ```
 
-### 7. Check the setup
+The Prisma Client generator is configured for JavaScript output so the
+generated client runs directly in this Node ES-module application.
+Generated client files are written to `src/generated/prisma/`; do not edit or
+commit them. The `.env` file and local SQLite database files are also excluded
+from Git.
 
-Validate the Prisma schema:
+## Tests and Prisma commands
 
-```bash
-npx prisma validate
-```
-
-Run the test command:
+Run the API tests:
 
 ```bash
 npm test
 ```
 
-## Useful commands
+Tests apply the committed migrations to a fresh SQLite database in the system
+temporary directory and remove it afterward, so they do not touch `dev.db`.
 
-Open Prisma Studio to inspect the local database:
-
-```bash
-npx prisma studio
-```
-
-Regenerate Prisma Client after changing `prisma/schema.prisma`:
+Validate the schema or regenerate the client after editing it:
 
 ```bash
+npx prisma validate
 npx prisma generate
 ```
 
-Review the current Git changes:
+During development, create and apply a migration with a descriptive name:
 
 ```bash
-git status
+npx prisma migrate dev --name describe-the-change
 ```
+
+## Current functionality
+
+- `GET /api/stories` returns all stories as JSON.
+- `POST /api/stories` creates a story from a non-empty `title` and optional
+  `summary`.
+- The home page lists stories and provides a story creation form.
+
+The initial schema includes `Story`, `Scene`, and `Choice`; scene and choice
+authoring and playthrough features are not implemented yet.
+
+The optional `Story.startScene` and the `Story.scenes` collection use distinct
+named relations because both connect `Story` and `Scene`. The two `Choice`
+relations to `Scene` are named `ChoiceSource` and `ChoiceTarget`. Deleting a
+story cascades to its scenes; deleting a scene cascades to choices attached as
+either source or target; deleting a start scene clears `startSceneId` with
+`SetNull`.
 
 ## Git hooks
 
-Husky runs automatically after `npm install`:
-
-- `.husky/pre-commit` runs `npm test`
-- `.husky/commit-msg` checks commit messages with Commitlint
-
-Use Conventional Commits, for example:
-
-```text
-feat: add player inventory
-fix: correct scene transition
-docs: update setup instructions
-```
-
-## Current project status
-
-There is currently no `start` or `dev` script in `package.json`, so the project does not yet have a command to launch a web server. Use the Prisma commands above to set up and inspect the database while the application is being developed.
+Husky runs `npm test` before commits and checks commit messages with Commitlint.
+Use Conventional Commit messages, for example `feat: add story foundation`.

@@ -1,0 +1,50 @@
+:root { /* readable page defaults */
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body { /* center content on a soft background */
+  margin: 0;
+  padding: 2rem 1rem;
+  background: #f5f3ef;
+  color: #24211d;
+}
+
+main { /* keep the page easy to scan */
+  max-width: 42rem;
+  margin: 0 auto;
+}
+
+section { /* group related page content */
+  margin-block: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid #d5d0c8;
+  border-radius: 0.5rem;
+  background: white;
+}
+
+form { /* stack form controls */
+  display: grid;
+  gap: 0.6rem;
+}
+
+input,
+textarea,
+button { /* make the submit action clear */
+  padding: 0.65rem;
+  font: inherit;
+}
+
+button {
+  justify-self: start;
+  cursor: pointer;
+}
+
+#status[data-state="error"] { /* highlight request failures */
+  color: #a32020;
+}
+
+#status[data-state="success"] { /* confirm successful requests */
+  color: #20662e;
+}
