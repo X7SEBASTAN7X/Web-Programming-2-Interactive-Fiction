@@ -3,6 +3,23 @@ import { fileURLToPath } from "node:url";
 
 const publicDirectory = fileURLToPath(new URL("../public/", import.meta.url)); // locate browser files
 
+function parseId(value) { // accept only positive integer ids
+  if (!/^[1-9]\d*$/.test(value)) {
+    return null;
+  }
+
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+function isRequestObject(value) { // reject missing and non-object bodies
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function sendInvalidInput(response, error) { // return a readable validation error
+  response.status(400).json({ error });
+}
+
 export function createApp(prisma) { // create the api and page server
   const app = express();
 
@@ -48,6 +65,292 @@ export function createApp(prisma) { // create the api and page server
     }
   });
 
+  app.get("/api/stories/:id", async (request, response, next) => {
+    const id = parseId(request.params.id);
+    if (id === null) {
+      sendInvalidInput(response, "Story id must be a positive integer.");
+      return;
+    }
+
+    try {
+      const story = await prisma.story.findUnique({
+        where: { id },
+        include: { scenes: { orderBy: { id: "asc" } } },
+      });
+      if (!story) {
+        response.status(404).json({ error: "Story not found." });
+        return;
+      }
+
+      response.json(story);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/api/stories/:id", async (request, response, next) => {
+    const id = parseId(request.params.id);
+    if (id === null) {
+      sendInvalidInput(response, "Story id must be a positive integer.");
+      return;
+    }
+
+    const body = request.body;
+    if (!isRequestObject(body)) {
+      sendInvalidInput(response, "Request body must be a JSON object.");
+      return;
+    }
+
+    const allowedFields = new Set(["title", "summary", "startSceneId"]);
+    if (Object.keys(body).some((field) => !allowedFields.has(field))) {
+      sendInvalidInput(response, "Request contains an unsupported field.");
+      return;
+    }
+
+    const data = {};
+    if (Object.hasOwn(body, "title")) {
+      if (typeof body.title !== "string" || body.title.trim().length === 0) {
+        sendInvalidInput(response, "A non-empty title is required.");
+        return;
+      }
+      data.title = body.title.trim();
+    }
+    if (Object.hasOwn(body, "summary")) {
+      if (body.summary !== null && typeof body.summary !== "string") {
+        sendInvalidInput(response, "Summary must be a string or null.");
+        return;
+      }
+      data.summary = typeof body.summary === "string"
+        ? body.summary.trim() || null
+        : null;
+    }
+    if (Object.hasOwn(body, "startSceneId")) {
+      if (body.startSceneId === null) {
+        data.startSceneId = null;
+      } else if (
+        !Number.isSafeInteger(body.startSceneId) ||
+        body.startSceneId < 1
+      ) {
+        sendInvalidInput(response, "Start scene id must be a positive integer or null.");
+        return;
+      } else {
+        data.startSceneId = body.startSceneId;
+      }
+    }
+    if (Object.keys(data).length === 0) {
+      sendInvalidInput(response, "Provide at least one story field to update.");
+      return;
+    }
+
+    try {
+      const story = await prisma.story.findUnique({ where: { id } });
+      if (!story) {
+        response.status(404).json({ error: "Story not found." });
+        return;
+      }
+
+      if (data.startSceneId !== undefined && data.startSceneId !== null) {
+        const scene = await prisma.scene.findUnique({
+          where: { id: data.startSceneId },
+          select: { storyId: true },
+        });
+        if (!scene || scene.storyId !== id) {
+          sendInvalidInput(response, "Start scene must belong to this story.");
+          return;
+        }
+      }
+
+      const updatedStory = await prisma.story.update({ where: { id }, data });
+      response.json(updatedStory);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/api/stories/:id", async (request, response, next) => {
+    const id = parseId(request.params.id);
+    if (id === null) {
+      sendInvalidInput(response, "Story id must be a positive integer.");
+      return;
+    }
+
+    try {
+      await prisma.story.delete({ where: { id } });
+      response.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/stories/:id/scenes", async (request, response, next) => {
+    const storyId = parseId(request.params.id);
+    if (storyId === null) {
+      sendInvalidInput(response, "Story id must be a positive integer.");
+      return;
+    }
+
+    try {
+      const story = await prisma.story.findUnique({
+        where: { id: storyId },
+        select: { id: true },
+      });
+      if (!story) {
+        response.status(404).json({ error: "Story not found." });
+        return;
+      }
+
+      const scenes = await prisma.scene.findMany({
+        where: { storyId },
+        orderBy: { id: "asc" },
+      });
+      response.json(scenes);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/stories/:id/scenes", async (request, response, next) => {
+    const storyId = parseId(request.params.id);
+    if (storyId === null) {
+      sendInvalidInput(response, "Story id must be a positive integer.");
+      return;
+    }
+
+    const body = request.body;
+    if (!isRequestObject(body)) {
+      sendInvalidInput(response, "Request body must be a JSON object.");
+      return;
+    }
+    if (typeof body.title !== "string" || body.title.trim().length === 0) {
+      sendInvalidInput(response, "A non-empty title is required.");
+      return;
+    }
+    if (typeof body.body !== "string") {
+      sendInvalidInput(response, "Scene body must be a string.");
+      return;
+    }
+    if (body.isEnding !== undefined && typeof body.isEnding !== "boolean") {
+      sendInvalidInput(response, "isEnding must be a boolean.");
+      return;
+    }
+    if (Object.keys(body).some((field) => !["title", "body", "isEnding"].includes(field))) {
+      sendInvalidInput(response, "Request contains an unsupported field.");
+      return;
+    }
+
+    try {
+      const story = await prisma.story.findUnique({
+        where: { id: storyId },
+        select: { id: true },
+      });
+      if (!story) {
+        response.status(404).json({ error: "Story not found." });
+        return;
+      }
+
+      const scene = await prisma.scene.create({
+        data: {
+          storyId,
+          title: body.title.trim(),
+          body: body.body,
+          isEnding: body.isEnding ?? false,
+        },
+      });
+      response.status(201).json(scene);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/scenes/:id", async (request, response, next) => {
+    const id = parseId(request.params.id);
+    if (id === null) {
+      sendInvalidInput(response, "Scene id must be a positive integer.");
+      return;
+    }
+
+    try {
+      const scene = await prisma.scene.findUnique({ where: { id } });
+      if (!scene) {
+        response.status(404).json({ error: "Scene not found." });
+        return;
+      }
+
+      response.json(scene);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/api/scenes/:id", async (request, response, next) => {
+    const id = parseId(request.params.id);
+    if (id === null) {
+      sendInvalidInput(response, "Scene id must be a positive integer.");
+      return;
+    }
+
+    const body = request.body;
+    if (!isRequestObject(body)) {
+      sendInvalidInput(response, "Request body must be a JSON object.");
+      return;
+    }
+
+    const allowedFields = new Set(["title", "body", "isEnding"]);
+    if (Object.keys(body).some((field) => !allowedFields.has(field))) {
+      sendInvalidInput(response, "Request contains an unsupported field.");
+      return;
+    }
+
+    const data = {};
+    if (Object.hasOwn(body, "title")) {
+      if (typeof body.title !== "string" || body.title.trim().length === 0) {
+        sendInvalidInput(response, "A non-empty title is required.");
+        return;
+      }
+      data.title = body.title.trim();
+    }
+    if (Object.hasOwn(body, "body")) {
+      if (typeof body.body !== "string") {
+        sendInvalidInput(response, "Scene body must be a string.");
+        return;
+      }
+      data.body = body.body;
+    }
+    if (Object.hasOwn(body, "isEnding")) {
+      if (typeof body.isEnding !== "boolean") {
+        sendInvalidInput(response, "isEnding must be a boolean.");
+        return;
+      }
+      data.isEnding = body.isEnding;
+    }
+    if (Object.keys(data).length === 0) {
+      sendInvalidInput(response, "Provide at least one scene field to update.");
+      return;
+    }
+
+    try {
+      const scene = await prisma.scene.update({ where: { id }, data });
+      response.json(scene);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/api/scenes/:id", async (request, response, next) => {
+    const id = parseId(request.params.id);
+    if (id === null) {
+      sendInvalidInput(response, "Scene id must be a positive integer.");
+      return;
+    }
+
+    try {
+      await prisma.scene.delete({ where: { id } });
+      response.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use((request, response) => { // return json for unknown routes
     response.status(404).json({ error: "Not found." });
   });
@@ -60,6 +363,11 @@ export function createApp(prisma) { // create the api and page server
 
     if (error.status === 400 && error.type === "entity.parse.failed") { // explain invalid json
       response.status(400).json({ error: "Request body must be valid JSON." });
+      return;
+    }
+
+    if (error.code === "P2025") {
+      response.status(404).json({ error: "Record not found." });
       return;
     }
 

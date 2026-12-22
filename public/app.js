@@ -1,89 +1,379 @@
-const form = document.querySelector("#story-form");
-const titleInput = document.querySelector("#story-title");
-const summaryInput = document.querySelector("#story-summary");
-const storiesList = document.querySelector("#stories-list");
+const app = document.querySelector("#app");
 const statusMessage = document.querySelector("#status");
+const search = new URLSearchParams(window.location.search);
+const storyId = search.get("story");
+const sceneId = search.get("scene");
 
-function showStatus(message, state) { // update visible request feedback
+function showStatus(message, state) { // keep request feedback visible
   statusMessage.textContent = message;
   statusMessage.dataset.state = state;
 }
 
-async function requestJson(url, options) { // send an api request
-  const response = await fetch(url, options); // call the server
-  const result = await response.json();
+function element(tag, text, className) { // create safe page elements
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
 
-  if (!response.ok) { // show http errors to the user
-    throw new Error(result.error ?? `Request failed (${response.status}).`);
+function addField(form, labelText, name, value, options = {}) { // add a labeled form field
+  const label = element("label", labelText);
+  let input;
+
+  if (options.type === "textarea") {
+    input = element("textarea");
+    input.rows = options.rows ?? 4;
+    input.value = value ?? "";
+  } else if (options.type === "select") {
+    input = element("select");
+    for (const option of options.values) {
+      const item = element("option", option.label);
+      item.value = option.value;
+      item.selected = option.value === value;
+      input.append(item);
+    }
+  } else {
+    input = element("input");
+    input.type = options.type ?? "text";
+    if (input.type === "checkbox") {
+      input.checked = Boolean(value);
+    } else {
+      input.value = value ?? "";
+    }
   }
 
+  input.name = name;
+  label.append(input);
+  form.append(label);
+  return input;
+}
+
+function addButton(form, text, className = "") { // add a form action
+  const button = element("button", text, className);
+  button.type = "submit";
+  form.append(button);
+  return button;
+}
+
+async function requestJson(url, options) { // make a checked api request
+  const response = await fetch(url, options);
+  if (response.status === 204) {
+    if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+    return null;
+  }
+
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("The server returned an invalid response.");
+  }
+
+  if (!response.ok) {
+    throw new Error(result.error ?? `Request failed (${response.status}).`);
+  }
   return result;
 }
 
-function renderStories(stories) { // display stories safely
-  storiesList.replaceChildren();
-
-  for (const story of stories) {
-    const item = document.createElement("li");
-    const title = document.createElement("strong");
-    title.textContent = story.title;
-    item.append(title);
-
-    if (story.summary) {
-      const summary = document.createElement("p");
-      summary.textContent = story.summary;
-      item.append(summary);
-    }
-
-    storiesList.append(item);
+function addPageTitle(title, backHref, backText = "All stories") { // add page navigation
+  const heading = element("h2", title);
+  if (backHref) {
+    const link = element("a", backText);
+    link.href = backHref;
+    heading.append(" ", link);
   }
+  app.append(heading);
 }
 
-async function loadStories(successMessage = "Stories loaded.") { // refresh the list
+async function loadStoryList(successMessage = "Stories loaded.") { // show all stories
   showStatus("Loading stories…", "loading");
+  app.replaceChildren();
 
   try {
     const stories = await requestJson("/api/stories");
-    renderStories(stories);
-    showStatus(
-      stories.length === 0 ? "No stories yet." : successMessage,
-      "success",
-    );
+    addPageTitle("Stories");
+
+    const form = element("form", undefined, "editor-form");
+    form.append(element("h3", "Create a story"));
+    addField(form, "Title", "title");
+    addField(form, "Summary (optional)", "summary", "", { type: "textarea" });
+    addButton(form, "Create story");
+    app.append(form);
+
+    const list = element("ul", undefined, "story-list");
+    for (const story of stories) {
+      const item = element("li");
+      item.append(element("strong", story.title));
+      if (story.summary) item.append(element("p", story.summary));
+      const link = element("a", "Edit story");
+      link.href = `/?story=${story.id}`;
+      item.append(link);
+      list.append(item);
+    }
+    if (stories.length === 0) {
+      list.append(element("li", "No stories yet."));
+    }
+    app.append(list);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = form.elements.title.value.trim();
+      if (!title) {
+        showStatus("A non-empty title is required.", "error");
+        form.elements.title.focus();
+        return;
+      }
+
+      const submit = form.querySelector("button");
+      submit.disabled = true;
+      showStatus("Creating story…", "loading");
+      try {
+        const story = await requestJson("/api/stories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            summary: form.elements.summary.value.trim() || null,
+          }),
+        });
+        await loadStoryList(`Created "${story.title}".`);
+      } catch (error) {
+        showStatus(error.message, "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    showStatus(stories.length === 0 ? "No stories yet." : successMessage, "success");
   } catch (error) {
     showStatus(error.message, "error");
   }
 }
 
-form.addEventListener("submit", async (event) => { // create a story from the form
-  event.preventDefault();
-  const title = titleInput.value.trim();
-
-  if (!title) { // catch blank titles before sending
-    showStatus("A non-empty title is required.", "error");
-    titleInput.focus();
-    return;
-  }
-
-  const submitButton = form.querySelector("button[type=submit]");
-  submitButton.disabled = true; // prevent duplicate submissions
-  showStatus("Creating story…", "loading");
+async function loadStoryEditor(id, successMessage = "Story loaded.") { // load story and scenes
+  showStatus("Loading story…", "loading");
+  app.replaceChildren();
 
   try {
-    const story = await requestJson("/api/stories", { // save the story
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title,
-        summary: summaryInput.value.trim() || null,
-      }),
+    const story = await requestJson(`/api/stories/${id}`);
+    addPageTitle("Edit story", "/");
+
+    const form = element("form", undefined, "editor-form");
+    addField(form, "Title", "title", story.title);
+    addField(form, "Summary (optional)", "summary", story.summary, { type: "textarea" });
+    const startOptions = [
+      { value: "", label: "No start scene" },
+      ...story.scenes.map((scene) => ({
+        value: String(scene.id),
+        label: scene.title,
+      })),
+    ];
+    addField(
+      form,
+      "Start scene",
+      "startSceneId",
+      story.startSceneId === null ? "" : String(story.startSceneId),
+      { type: "select", values: startOptions },
+    );
+    addButton(form, "Save story");
+
+    const deleteStory = element("button", "Delete story", "danger");
+    deleteStory.type = "button";
+    form.append(deleteStory);
+    app.append(form);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = form.elements.title.value.trim();
+      if (!title) {
+        showStatus("A non-empty title is required.", "error");
+        form.elements.title.focus();
+        return;
+      }
+
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      showStatus("Saving story…", "loading");
+      try {
+        const selectedStart = form.elements.startSceneId.value;
+        await requestJson(`/api/stories/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            summary: form.elements.summary.value.trim() || null,
+            startSceneId: selectedStart ? Number(selectedStart) : null,
+          }),
+        });
+        await loadStoryEditor(id, "Story saved.");
+      } catch (error) {
+        showStatus(error.message, "error");
+      } finally {
+        submit.disabled = false;
+      }
     });
-    form.reset();
-    await loadStories(`Created "${story.title}".`); // show the new story
+
+    deleteStory.addEventListener("click", async () => {
+      if (!window.confirm(`Delete "${story.title}" and all its scenes?`)) return;
+      deleteStory.disabled = true;
+      showStatus("Deleting story…", "loading");
+      try {
+        await requestJson(`/api/stories/${id}`, { method: "DELETE" });
+        window.location.assign("/");
+      } catch (error) {
+        showStatus(error.message, "error");
+        deleteStory.disabled = false;
+      }
+    });
+
+    const sceneSection = element("section", undefined, "scene-section");
+    sceneSection.append(element("h3", "Scenes"));
+    const sceneList = element("ul", undefined, "story-list");
+    for (const scene of story.scenes) {
+      const item = element("li");
+      const link = element("a", scene.title);
+      link.href = `/?scene=${scene.id}`;
+      item.append(link);
+      if (scene.isEnding) item.append(element("span", "Ending", "badge"));
+
+      const remove = element("button", "Delete", "danger");
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`Delete the scene "${scene.title}"?`)) return;
+        remove.disabled = true;
+        showStatus("Deleting scene…", "loading");
+        try {
+          await requestJson(`/api/scenes/${scene.id}`, { method: "DELETE" });
+          await loadStoryEditor(id, "Scene deleted.");
+        } catch (error) {
+          showStatus(error.message, "error");
+          remove.disabled = false;
+        }
+      });
+      item.append(remove);
+      sceneList.append(item);
+    }
+    if (story.scenes.length === 0) sceneList.append(element("li", "No scenes yet."));
+    sceneSection.append(sceneList);
+
+    const sceneForm = element("form", undefined, "editor-form");
+    sceneForm.append(element("h3", "Add a scene"));
+    addField(sceneForm, "Title", "title");
+    addField(sceneForm, "Scene text", "body", "", { type: "textarea", rows: 6 });
+    addField(sceneForm, "This is an ending", "isEnding", false, { type: "checkbox" });
+    addButton(sceneForm, "Add scene");
+    sceneSection.append(sceneForm);
+    app.append(sceneSection);
+
+    sceneForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = sceneForm.elements.title.value.trim();
+      if (!title) {
+        showStatus("A non-empty title is required.", "error");
+        sceneForm.elements.title.focus();
+        return;
+      }
+
+      const submit = sceneForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      showStatus("Adding scene…", "loading");
+      try {
+        await requestJson(`/api/stories/${id}/scenes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            body: sceneForm.elements.body.value,
+            isEnding: sceneForm.elements.isEnding.checked,
+          }),
+        });
+        await loadStoryEditor(id, "Scene added.");
+      } catch (error) {
+        showStatus(error.message, "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    showStatus(successMessage, "success");
   } catch (error) {
     showStatus(error.message, "error");
-  } finally {
-    submitButton.disabled = false; // allow another submission
   }
-});
+}
 
-loadStories(); // load stories when the page opens
+async function loadSceneEditor(id) { // load and edit one scene
+  showStatus("Loading scene…", "loading");
+  app.replaceChildren();
+
+  try {
+    const scene = await requestJson(`/api/scenes/${id}`);
+    addPageTitle("Edit scene", `/?story=${scene.storyId}`, "Back to story");
+
+    const form = element("form", undefined, "editor-form");
+    addField(form, "Title", "title", scene.title);
+    addField(form, "Scene text", "body", scene.body, { type: "textarea", rows: 8 });
+    addField(form, "This is an ending", "isEnding", scene.isEnding, { type: "checkbox" });
+    addButton(form, "Save scene");
+
+    const remove = element("button", "Delete scene", "danger");
+    remove.type = "button";
+    form.append(remove);
+    app.append(form);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = form.elements.title.value.trim();
+      if (!title) {
+        showStatus("A non-empty title is required.", "error");
+        form.elements.title.focus();
+        return;
+      }
+
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      showStatus("Saving scene…", "loading");
+      try {
+        await requestJson(`/api/scenes/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            body: form.elements.body.value,
+            isEnding: form.elements.isEnding.checked,
+          }),
+        });
+        await loadSceneEditor(id);
+        showStatus("Scene saved.", "success");
+      } catch (error) {
+        showStatus(error.message, "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`Delete the scene "${scene.title}"?`)) return;
+      remove.disabled = true;
+      showStatus("Deleting scene…", "loading");
+      try {
+        await requestJson(`/api/scenes/${id}`, { method: "DELETE" });
+        window.location.assign(`/?story=${scene.storyId}`);
+      } catch (error) {
+        showStatus(error.message, "error");
+        remove.disabled = false;
+      }
+    });
+
+    showStatus("Scene loaded.", "success");
+  } catch (error) {
+    showStatus(error.message, "error");
+  }
+}
+
+if (sceneId) {
+  loadSceneEditor(sceneId);
+} else if (storyId) {
+  loadStoryEditor(storyId);
+} else {
+  loadStoryList();
+}
