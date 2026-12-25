@@ -20,6 +20,28 @@ function sendInvalidInput(response, error) { // return a readable validation err
   response.status(400).json({ error });
 }
 
+function requireBody(request, response, fields) {
+  const body = request.body
+  if (!isRequestObject(body)) {
+    sendInvalidInput(response, 'Request body must be a JSON object.')
+    return null
+  }
+  if (fields && !hasOnlyAllowedFields(body, fields)) {
+    sendInvalidInput(response, "Invalid fields entered")
+    return null
+  }
+  return body
+}
+
+function requireId(request, response, label) {
+  const id = parseId(request.params.id)
+  if (id === null) {
+    sendInvalidInput(response, `${label} id must be a positive integer.`)
+    return null
+  }
+  return id
+}
+
 function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0
 }
@@ -372,20 +394,12 @@ export function createApp(prisma) { // create the api and page server
   });
 
   app.post("/api/scenes/:id/choices", async (request, response, next) => {
-    const sceneId = parseId(request.params.id);
-    if (sceneId === null) {
-      sendInvalidInput(response, "Scene Id must be a positive Integer");
-      return
-    }
-    const body = request.body;
-    if (!isRequestObject(body)) {
-      sendInvalidInput(response, "Request body must be a JSON object.");
-      return;
-    }
-    if (!hasOnlyAllowedFields(body, ["text", 'targetSceneId'])) {
-      sendInvalidInput(response, "Invalid fields entered")
-      return
-    }
+    const sceneId = requireId(request, response, "Scene");
+    if (sceneId === null) return;
+
+    const body = requireBody(request, response, ['text', 'targetSceneId'])
+    if (body === null) return;
+
     if (!isNonEmptyString(body.text)) {
       sendInvalidInput(response, "Choice text cannot be empty")
       return
@@ -424,6 +438,77 @@ export function createApp(prisma) { // create the api and page server
     }
 
   });
+
+  app.delete("/api/choices/:id", async (request, response, next) => {
+    const choiceId = requireId(request, response, "Choice")
+    if (choiceId === null) return;
+
+    try {
+      await prisma.choice.delete({ where: { id: choiceId } })
+      response.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+
+  });
+  app.patch("/api/choices/:id", async (request, response, next) => {
+    const choiceId = requireId(request, response, "Choice")
+    if (choiceId === null) return;
+
+    const body = requireBody(request, response, ['text', 'targetSceneId'])
+    if (body === null) return;
+
+    const data = {}
+    if (Object.hasOwn(body, "text")) {
+      if (!isNonEmptyString(body.text)) {
+        sendInvalidInput(response, "Text cannot be empty")
+        return
+      }
+      data.text = body.text.trim()
+    }
+    if (Object.hasOwn(body, "targetSceneId")) {
+      if (!isPositiveInt(body.targetSceneId)) {
+        sendInvalidInput(response, "Invalid Scene Id, must be a positive integer")
+        return
+      }
+      data.targetSceneId = body.targetSceneId
+    }
+    if (Object.keys(data).length === 0) {
+      sendInvalidInput(response, "Nothing to change")
+      return
+    }
+    try {
+      const existingChoice = await prisma.choice.findUnique({
+        where: { id: choiceId },
+        include: { sourceScene: { select: { storyId: true } } }
+      })
+      if (!existingChoice) {
+        response.status(404).json({ error: "Choice not found" });
+        return
+      }
+      if (data.targetSceneId !== undefined) {
+        const targetScene = await prisma.scene.findUnique({
+          where: { id: data.targetSceneId },
+          select: { id: true, storyId: true }
+        })
+        if (!targetScene) {
+          response.status(404).json({ error: "Target Scene not found" });
+          return
+        }
+        if (targetScene.storyId !== existingChoice.sourceScene.storyId) {
+          sendInvalidInput(response, "Source and target have different StoryId")
+          return
+        }
+      }
+
+      const updated = await prisma.choice.update({
+        where: { id: choiceId }, data
+      })
+      response.json(updated)
+    } catch (error) {
+      next(error)
+    }
+  })
 
 
 
