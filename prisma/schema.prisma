@@ -20,6 +20,7 @@ model Story {
   startSceneId Int? // optional starting scene id
   scenes       Scene[] @relation("StoryScenes") // scenes owned by this story
   startScene   Scene?  @relation("StoryStartScene", fields: [startSceneId], references: [id], onDelete: SetNull) // clear when the start scene is deleted
+  playthroughs Playthrough[] // plays of this story
 }
 
 model Scene {
@@ -32,6 +33,7 @@ model Scene {
   startOf     Story[]  @relation("StoryStartScene") // stories that start here
   choicesFrom Choice[] @relation("ChoiceSource") // choices leaving this scene
   choicesTo   Choice[] @relation("ChoiceTarget") // choices entering this scene
+  playthroughs Playthrough[] // plays on this scene
 }
 
 model Choice {
@@ -41,4 +43,12 @@ model Choice {
   targetSceneId Int // scene the choice enters
   sourceScene   Scene  @relation("ChoiceSource", fields: [sourceSceneId], references: [id], onDelete: Cascade) // delete with its source scene
   targetScene   Scene  @relation("ChoiceTarget", fields: [targetSceneId], references: [id], onDelete: Cascade) // delete with its target scene
+}
+
+model Playthrough {
+  id  Int   @id @default(autoincrement())
+  storyId Int // story being played
+  currentSceneId Int // active scene
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  currentScene Scene  @relation(fields: [currentSceneId], references: [id], onDelete: Cascade)
 }
