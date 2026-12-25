@@ -20,6 +20,18 @@ function sendInvalidInput(response, error) { // return a readable validation err
   response.status(400).json({ error });
 }
 
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0
+}
+
+function isPositiveInt(value) {
+  return Number.isSafeInteger(value) && value >= 1
+}
+
+function hasOnlyAllowedFields(body, allowedFields) {
+  return Object.keys(body).every((field) => allowedFields.includes(field))
+}
+
 export function createApp(prisma) { // create the api and page server
   const app = express();
 
@@ -270,7 +282,15 @@ export function createApp(prisma) { // create the api and page server
     }
 
     try {
-      const scene = await prisma.scene.findUnique({ where: { id } });
+      const scene = await prisma.scene.findUnique({
+        where: { id },
+        include: {
+          choicesFrom: {
+            orderBy: { id: "asc" },
+            include: { targetScene: { select: { id: true, title: true } } }
+          }
+        }
+      });
       if (!scene) {
         response.status(404).json({ error: "Scene not found." });
         return;
@@ -350,6 +370,71 @@ export function createApp(prisma) { // create the api and page server
       next(error);
     }
   });
+
+  app.post("/api/scenes/:id/choices", async (request, response, next) => {
+    const sceneId = parseId(request.params.id);
+    if (sceneId === null) {
+      sendInvalidInput(response, "Scene Id must be a positive Integer");
+      return
+    }
+    const body = request.body;
+    if (!isRequestObject(body)) {
+      sendInvalidInput(response, "Request body must be a JSON object.");
+      return;
+    }
+    if (!hasOnlyAllowedFields(body, ["text", 'targetSceneId'])) {
+      sendInvalidInput(response, "Invalid fields entered")
+      return
+    }
+    if (!isNonEmptyString(body.text)) {
+      sendInvalidInput(response, "Choice text cannot be empty")
+      return
+    }
+    if (!isPositiveInt(body.targetSceneId)) {
+      sendInvalidInput(response, "Invalid TargetSceneId, must be a positive integer")
+      return
+    }
+    try {
+      const sourceScene = await prisma.scene.findUnique({
+        where: { id: sceneId },
+        select: { id: true, storyId: true }
+      })
+      const targetScene = await prisma.scene.findUnique({
+        where: { id: body.targetSceneId },
+        select: { id: true, storyId: true }
+      })
+      if (!sourceScene || !targetScene) {
+        response.status(404).json({ error: "Source or Target Scene not found" })
+        return
+      }
+      if (sourceScene.storyId !== targetScene.storyId) {
+        sendInvalidInput(response, "Choice target must be from the same story")
+        return
+      }
+      const choice = await prisma.choice.create({
+        data: {
+          text: body.text.trim(),
+          sourceSceneId: sceneId,
+          targetSceneId: body.targetSceneId
+        }
+      })
+      response.status(201).json(choice);
+    } catch (error) {
+      next(error)
+    }
+
+  });
+
+
+
+
+
+
+
+
+
+
+
 
   app.use((request, response) => { // return json for unknown routes
     response.status(404).json({ error: "Not found." });
