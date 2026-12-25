@@ -370,6 +370,10 @@ export function createApp(prisma) { // create the api and page server
       response.status(404).json({ error: "Record not found." });
       return;
     }
+    if (error.code === "P2002") {
+      response.status(409).json({ error: "Unique Constraint Failed" });
+      return;
+    }
 
     console.error(error); // keep server failures visible
     response.status(500).json({ error: "Internal server error." });
