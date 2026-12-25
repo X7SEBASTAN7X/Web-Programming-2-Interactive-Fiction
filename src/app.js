@@ -1,4 +1,5 @@
 import express from "express";
+import { nextTick } from "node:process";
 import { fileURLToPath } from "node:url";
 
 const publicDirectory = fileURLToPath(new URL("../public/", import.meta.url)); // locate browser files
@@ -40,6 +41,25 @@ function requireId(request, response, label) {
     return null
   }
   return id
+}
+
+async function formatPlayState(prisma, playId) {
+  const play = await prisma.playthrough.findUnique({
+    where: { id: playId }, include: {
+      story: { select: { id: true, title: true } },
+      currentScene: {
+        select: {
+          title: true, id: true, body: true, isEnding: true,
+          choicesFrom: { orderBy: { id: "asc" }, select: { id: true, text: true } },
+
+        }
+      }
+    }
+  })
+  if (!play) {
+    return null
+  }
+  return play
 }
 
 function isNonEmptyString(value) {
@@ -512,7 +532,101 @@ export function createApp(prisma) { // create the api and page server
 
 
 
+  app.post("/api/plays", async (request, response, next) => {
+    const body = requireBody(request, response, ['storyId'])
+    if (body === null) return;
+    if (!isPositiveInt(body.storyId)) {
+      sendInvalidInput(response, "Invalid storyId, must be a positive integer")
+      return
+    }
+    try {
+      const story = await prisma.story.findUnique({
+        where: { id: body.storyId },
+        select: { id: true, published: true, startSceneId: true }
+      })
+      if (!story) {
+        response.status(404).json({ error: "Story Not found." });
+        return
+      }
+      if (!story.published) {
+        response.status(409).json({ error: "Story must be published before playing" })
+        return
+      }
+      if (story.startSceneId === null) {
+        response.status(409).json({ error: "Story does not have a start Scene" })
+        return
+      }
+      const play = await prisma.playthrough.create({
+        data: { storyId: story.id, currentSceneId: story.startSceneId }
+      })
+      const state = await formatPlayState(prisma, play.id)
+      response.status(201).json(state)
+    } catch (error) {
+      next(error)
+    }
+  })
+  app.get("/api/plays/:id", async (request, response, next) => {
+    const playId = requireId(request, response, "Playthrough")
+    if (playId === null) return;
 
+    try {
+      const state = await formatPlayState(prisma, playId)
+      if (!state) {
+        response.status(404).json({ error: "Play Not found." });
+        return
+      }
+      response.json(state)
+    } catch (error) {
+      next(error)
+    }
+
+  })
+  app.post("/api/plays/:id/choices", async (request, response, next) => {
+    const playId = requireId(request, response, "Playthrough")
+    if (playId === null) return;
+
+    const body = requireBody(request, response, ['choiceId'])
+    if (body === null) return;
+
+    if (!isPositiveInt(body.choiceId)) {
+      sendInvalidInput(response, "Choice id must be a positive integer.")
+      return
+    }
+    try {
+      const play = await prisma.playthrough.findUnique({
+        where: { id: playId }
+      })
+      if (!play) {
+        response.status(404).json({ error: "Play Not found." });
+        return
+      }
+      const choice = await prisma.choice.findUnique({
+        where: { id: body.choiceId },
+        include: { sourceScene: { select: { storyId: true } } }
+      })
+      if (!choice) {
+        response.status(404).json({ error: "Choice Not found." });
+        return
+      }
+      if (choice.sourceScene.storyId !== play.storyId) {
+        response.status(409).json({ error: "Scenes dont belong in the same story." });
+        return
+      }
+      if (choice.sourceSceneId !== play.currentSceneId) {
+        response.status(409).json({ error: "Current and Source scene mismatch." });
+        return
+      }
+      await prisma.playthrough.update({
+        where: { id: playId },
+        data: { currentSceneId: choice.targetSceneId }
+      })
+      const state = await formatPlayState(prisma, playId)
+      response.json(state)
+    } catch (error) {
+      next(error)
+    }
+
+  })
 
 
 
