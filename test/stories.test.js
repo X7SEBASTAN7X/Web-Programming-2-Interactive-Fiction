@@ -241,7 +241,7 @@ test("scene routes create, list, read, and update a scene", async () => { // che
 
   const readResponse = await fetch(`${baseUrl}/api/scenes/${scene.id}`);
   assert.equal(readResponse.status, 200);
-  assert.deepEqual(await readResponse.json(), scene);
+  assert.deepEqual(await readResponse.json(), { ...scene, choicesFrom: [] });
 
   const updateResponse = await fetch(`${baseUrl}/api/scenes/${scene.id}`, {
     method: "PATCH",
