@@ -11,9 +11,14 @@ body { /* center content on a soft background */
   color: #24211d;
 }
 
+header,
 main { /* keep the page easy to scan */
   max-width: 42rem;
   margin: 0 auto;
+}
+
+header h1 {
+  margin-top: 0;
 }
 
 section { /* group related page content */
@@ -29,6 +34,11 @@ form { /* stack form controls */
   gap: 0.6rem;
 }
 
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
 input,
 textarea,
 button { /* make the submit action clear */
@@ -39,6 +49,55 @@ button { /* make the submit action clear */
 button {
   justify-self: start;
   cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.editor-form,
+.scene-section {
+  margin-block: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid #d5d0c8;
+  border-radius: 0.5rem;
+  background: white;
+}
+
+.editor-form h3,
+.scene-section h3 {
+  margin-top: 0;
+}
+
+.story-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.story-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem;
+  border-bottom: 1px solid #e5e1da;
+}
+
+.story-list p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.danger {
+  color: #a32020;
+}
+
+.badge {
+  color: #20662e;
+  font-size: 0.9rem;
 }
 
 #status[data-state="error"] { /* highlight request failures */

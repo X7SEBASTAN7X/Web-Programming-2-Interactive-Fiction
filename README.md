@@ -82,10 +82,18 @@ npx prisma migrate dev --name describe-the-change
 - `GET /api/stories` returns all stories as JSON.
 - `POST /api/stories` creates a story from a non-empty `title` and optional
   `summary`.
-- The home page lists stories and provides a story creation form.
+- `GET /api/stories/:id` returns a story and its scenes.
+- `PATCH` and `DELETE /api/stories/:id` update or remove a story.
+- `GET` and `POST /api/stories/:id/scenes` list or create its scenes.
+- `GET`, `PATCH`, and `DELETE /api/scenes/:id` read, update, or remove a scene.
+- The home page lists and creates stories. The story editor updates story
+  details, sets its start scene, and creates or deletes scenes. Each scene has
+  an editor for its title, text, and ending flag.
 
-The initial schema includes `Story`, `Scene`, and `Choice`; scene and choice
-authoring and playthrough features are not implemented yet.
+The API rejects malformed IDs and invalid fields with a readable JSON error.
+Deleting a story or scene returns an empty `204` response. Scene deletion also
+clears a story's start-scene reference and removes choices attached to the
+scene. Choice editing and playthrough features are not implemented yet.
 
 The optional `Story.startScene` and the `Story.scenes` collection use distinct
 named relations because both connect `Story` and `Scene`. The two `Choice`
