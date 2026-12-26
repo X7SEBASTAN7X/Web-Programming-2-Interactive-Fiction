@@ -84,7 +84,8 @@ npx prisma migrate dev --name describe-the-change
   50.
 - `POST /api/stories` creates a story from a non-empty `title` and optional
   `summary`.
-- `GET /api/stories/:id` returns a story and its scenes.
+- `GET /api/stories/:id` returns a story with its scenes, outgoing choices, and
+  each choice's target scene.
 - `PATCH` and `DELETE /api/stories/:id` update or remove a story.
 - `POST /api/stories/:id/publish` publishes only stories with a start scene,
   all scenes reachable from it, and no non-ending scene without an outgoing
@@ -104,11 +105,10 @@ npx prisma migrate dev --name describe-the-change
   and replay after reaching an ending.
 
 The API rejects malformed IDs and invalid fields with a readable JSON error.
-Deleting a story or scene returns an empty `204` response. Deleting a scene
-clears a story's start-scene reference and removes choices attached to the
-scene. Current limitation: deleting a scene used by a playthrough currently
-cascades to that playthrough; the required behavior is to reject that deletion
-with `409`.
+Successful story and scene deletions return an empty `204` response. Deleting a
+scene clears a story's start-scene reference and removes choices attached to
+the scene. Deleting a scene that is the current scene of a playthrough is
+rejected with `409`, and the playthrough is preserved.
 
 The optional `Story.startScene` and the `Story.scenes` collection use distinct
 named relations because both connect `Story` and `Scene`. The two `Choice`
@@ -137,9 +137,9 @@ but conflicts with the server-stored current scene. An invalid graph also uses
 Deleting a story cascades to its scenes and playthroughs because those records
 belong to that story. Deleting a scene cascades to choices attached as either
 source or target, and deleting the start scene clears `startSceneId` with
-`SetNull` so the story remains editable. The current-scene playthrough cascade
-is a known mismatch with the intended `409` protection and must be fixed before
-claiming the full Level 18 checklist.
+`SetNull` so the story remains editable. The `Playthrough.currentScene`
+relation uses `Restrict` so deleting a scene cannot silently delete a
+playthrough; deleting the whole story still cascades to its playthroughs.
 
 Other remaining hand-in checks include confirming the complete workflow from a
 clean clone, documenting both contributors' full names, and providing the

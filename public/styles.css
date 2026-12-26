@@ -39,6 +39,12 @@ label {
   gap: 0.25rem;
 }
 
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 input,
 textarea,
 button { /* make the submit action clear */

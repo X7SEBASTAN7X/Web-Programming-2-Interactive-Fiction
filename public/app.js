@@ -18,7 +18,11 @@ function element(tag, text, className) { // create safe page elements
 }
 
 function addField(form, labelText, name, value, options = {}) { // add a labeled form field
-  const label = element("label", labelText);
+  const label = element(
+    "label",
+    labelText,
+    options.type === "checkbox" ? "checkbox-field" : undefined,
+  );
   let input;
 
   if (options.type === "textarea") {
@@ -368,6 +372,12 @@ async function loadStoryEditor(id, successMessage = "Story loaded.") { // load s
       link.href = `/?scene=${scene.id}`;
       item.append(link);
       if (scene.isEnding) item.append(element("span", "Ending", "badge"));
+      const choices = scene.choicesFrom.length > 0
+        ? scene.choicesFrom
+          .map((choice) => `${choice.text} → ${choice.targetScene.title}`)
+          .join("; ")
+        : "No choices.";
+      item.append(element("p", `Choices: ${choices}`));
 
       const remove = element("button", "Delete", "danger");
       remove.type = "button";

@@ -50,5 +50,5 @@ model Playthrough {
   storyId Int // story being played
   currentSceneId Int // active scene
   story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
-  currentScene Scene  @relation(fields: [currentSceneId], references: [id], onDelete: Cascade)
+  currentScene Scene  @relation(fields: [currentSceneId], references: [id], onDelete: Restrict)
 }

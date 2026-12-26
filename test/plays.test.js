@@ -191,6 +191,57 @@ test("a player can start a playthrough and advance from start to ending", async 
   assert.deepEqual(finalState.currentScene.choicesFrom, []);
 });
 
+test("deleting a scene used by a playthrough returns 409 and preserves the playthrough", async () => {
+  const story = await createStory("Protected scene");
+  const start = await createScene(story.id, "Start");
+  await publishStoryForTest(story.id, start.id);
+
+  const playResponse = await fetch(`${baseUrl}/api/plays`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ storyId: story.id }),
+  });
+  assert.equal(playResponse.status, 201);
+  const play = await playResponse.json();
+
+  const deleteResponse = await fetch(`${baseUrl}/api/scenes/${start.id}`, {
+    method: "DELETE",
+  });
+  const body = await assertJsonError(deleteResponse, 409);
+  assert.match(body.error, /still in use/);
+
+  const readPlay = await fetch(`${baseUrl}/api/plays/${play.id}`);
+  assert.equal(readPlay.status, 200);
+  assert.equal((await readPlay.json()).currentSceneId, start.id);
+  assert.ok(await prisma.scene.findUnique({ where: { id: start.id } }));
+  assert.equal(
+    (await prisma.story.findUnique({ where: { id: story.id } })).startSceneId,
+    start.id,
+  );
+});
+
+test("deleting a story still cascades to its playthroughs", async () => {
+  const story = await createStory("Deleted story");
+  const start = await createScene(story.id, "Start");
+  await publishStoryForTest(story.id, start.id);
+
+  const playResponse = await fetch(`${baseUrl}/api/plays`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ storyId: story.id }),
+  });
+  assert.equal(playResponse.status, 201);
+  const play = await playResponse.json();
+
+  const deleteResponse = await fetch(`${baseUrl}/api/stories/${story.id}`, {
+    method: "DELETE",
+  });
+  assert.equal(deleteResponse.status, 204);
+  assert.equal(await deleteResponse.text(), "");
+  assert.equal(await prisma.playthrough.findUnique({ where: { id: play.id } }), null);
+  assert.equal(await prisma.scene.findUnique({ where: { id: start.id } }), null);
+});
+
 test("POST /api/plays/:id/choices refuses illegal moves with 409 without moving (Rule 2)", async () => {
   const storyA = await createStory("Story A");
   const startA = await createScene(storyA.id, "Start A");

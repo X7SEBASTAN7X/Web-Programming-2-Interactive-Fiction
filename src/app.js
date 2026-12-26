@@ -189,7 +189,21 @@ export function createApp(prisma) { // create the api and page server
     try {
       const story = await prisma.story.findUnique({
         where: { id },
-        include: { scenes: { orderBy: { id: "asc" } } },
+        include: {
+          scenes: {
+            orderBy: { id: "asc" },
+            include: {
+              choicesFrom: {
+                orderBy: { id: "asc" },
+                select: {
+                  id: true,
+                  text: true,
+                  targetScene: { select: { id: true, title: true } },
+                },
+              },
+            },
+          },
+        },
       });
       if (!story) {
         response.status(404).json({ error: "Story not found." });
@@ -772,6 +786,12 @@ export function createApp(prisma) { // create the api and page server
     }
     if (error.code === "P2002") {
       response.status(409).json({ error: "Unique Constraint Failed" });
+      return;
+    }
+    if (error.code === "P2003") {
+      response.status(409).json({
+        error: "The record is still in use and cannot be deleted.",
+      });
       return;
     }
 
