@@ -86,14 +86,22 @@ npx prisma migrate dev --name describe-the-change
 - `PATCH` and `DELETE /api/stories/:id` update or remove a story.
 - `GET` and `POST /api/stories/:id/scenes` list or create its scenes.
 - `GET`, `PATCH`, and `DELETE /api/scenes/:id` read, update, or remove a scene.
+- `GET /api/scenes/:id` includes outgoing choices and their target scenes.
+- `POST /api/scenes/:id/choices`, `PATCH /api/choices/:id`, and
+  `DELETE /api/choices/:id` create, update, or remove choices.
+- `POST /api/plays` starts a playthrough for a published story with a start
+  scene. `GET /api/plays/:id` reads its current state, and
+  `POST /api/plays/:id/choices` advances it.
 - The home page lists and creates stories. The story editor updates story
   details, sets its start scene, and creates or deletes scenes. Each scene has
-  an editor for its title, text, and ending flag.
+  an editor for its title, text, ending flag, and outgoing choices. The player
+  can start a story, make choices, and replay after reaching an ending.
 
 The API rejects malformed IDs and invalid fields with a readable JSON error.
 Deleting a story or scene returns an empty `204` response. Scene deletion also
-clears a story's start-scene reference and removes choices attached to the
-scene. Choice editing and playthrough features are not implemented yet.
+clears a story's start-scene reference and removes choices and playthroughs
+attached to the scene. Story publishing and pagination/filtering of the story
+list are not implemented yet.
 
 The optional `Story.startScene` and the `Story.scenes` collection use distinct
 named relations because both connect `Story` and `Scene`. The two `Choice`

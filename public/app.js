@@ -3,6 +3,7 @@ const statusMessage = document.querySelector("#status");
 const search = new URLSearchParams(window.location.search);
 const storyId = search.get("story");
 const sceneId = search.get("scene");
+const playId = search.get("play");
 
 function showStatus(message, state) { // keep request feedback visible
   statusMessage.textContent = message;
@@ -108,6 +109,25 @@ async function loadStoryList(successMessage = "Stories loaded.") { // show all s
       const link = element("a", "Edit story");
       link.href = `/?story=${story.id}`;
       item.append(link);
+
+      const playButton = element("button", "Play");
+      playButton.type = "button";
+      playButton.addEventListener("click", async () => {
+        playButton.disabled = true;
+        showStatus("Starting story…", "loading");
+        try {
+          const play = await requestJson("/api/plays", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ storyId: story.id }),
+          });
+          window.location.assign(`/?play=${play.id}`);
+        } catch (error) {
+          showStatus(error.message, "error");
+          playButton.disabled = false;
+        }
+      });
+      item.append(playButton);
       list.append(item);
     }
     if (stories.length === 0) {
@@ -301,12 +321,17 @@ async function loadStoryEditor(id, successMessage = "Story loaded.") { // load s
   }
 }
 
-async function loadSceneEditor(id) { // load and edit one scene
+async function loadSceneEditor(id, successMessage = "Scene loaded.") { // load and edit one scene
   showStatus("Loading scene…", "loading");
   app.replaceChildren();
 
   try {
     const scene = await requestJson(`/api/scenes/${id}`);
+    const storyScenes = await requestJson(`/api/stories/${scene.storyId}/scenes`);
+    const targetOptions = storyScenes.map((storyScene) => ({
+      value: String(storyScene.id),
+      label: storyScene.title,
+    }));
     addPageTitle("Edit scene", `/?story=${scene.storyId}`, "Back to story");
 
     const form = element("form", undefined, "editor-form");
@@ -319,6 +344,121 @@ async function loadSceneEditor(id) { // load and edit one scene
     remove.type = "button";
     form.append(remove);
     app.append(form);
+
+    const choicesSection = element("section", undefined, "scene-section");
+    choicesSection.append(element("h3", "Choices"));
+    const choicesList = element("ul", undefined, "story-list");
+
+    for (const choice of scene.choicesFrom) {
+      const item = element("li");
+      const choiceForm = element("form", undefined, "editor-form");
+      addField(choiceForm, "Choice text", "text", choice.text);
+      addField(
+        choiceForm,
+        "Leads to",
+        "targetSceneId",
+        String(choice.targetSceneId),
+        { type: "select", values: targetOptions },
+      );
+      const saveChoice = addButton(choiceForm, "Save choice");
+
+      const deleteChoice = element("button", "Delete", "danger");
+      deleteChoice.type = "button";
+      choiceForm.append(deleteChoice);
+      item.append(choiceForm);
+      choicesList.append(item);
+
+      choiceForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const text = choiceForm.elements.text.value.trim();
+        if (!text) {
+          showStatus("Choice text cannot be empty.", "error");
+          choiceForm.elements.text.focus();
+          return;
+        }
+
+        saveChoice.disabled = true;
+        showStatus("Saving choice…", "loading");
+        try {
+          await requestJson(`/api/choices/${choice.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text,
+              targetSceneId: Number(choiceForm.elements.targetSceneId.value),
+            }),
+          });
+          await loadSceneEditor(id, "Choice saved.");
+        } catch (error) {
+          showStatus(error.message, "error");
+          saveChoice.disabled = false;
+        }
+      });
+
+      deleteChoice.addEventListener("click", async () => {
+        if (!window.confirm(`Delete the choice "${choice.text}"?`)) return;
+        deleteChoice.disabled = true;
+        showStatus("Deleting choice…", "loading");
+        try {
+          await requestJson(`/api/choices/${choice.id}`, { method: "DELETE" });
+          await loadSceneEditor(id, "Choice deleted.");
+        } catch (error) {
+          showStatus(error.message, "error");
+          deleteChoice.disabled = false;
+        }
+      });
+    }
+
+    if (scene.choicesFrom.length === 0) {
+      choicesList.append(
+        element("li", scene.isEnding ? "This scene is an ending." : "No choices yet."),
+      );
+    }
+    choicesSection.append(choicesList);
+
+    const choiceForm = element("form", undefined, "editor-form");
+    choiceForm.append(element("h3", "Add a choice"));
+    addField(choiceForm, "Choice text", "text");
+    addField(
+      choiceForm,
+      "Leads to",
+      "targetSceneId",
+      undefined,
+      { type: "select", values: targetOptions },
+    );
+    const addChoice = addButton(choiceForm, "Add choice");
+    choicesSection.append(choiceForm);
+    app.append(choicesSection);
+
+    choiceForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = choiceForm.elements.text.value.trim();
+      const targetSceneId = choiceForm.elements.targetSceneId.value;
+      if (!text) {
+        showStatus("Choice text cannot be empty.", "error");
+        choiceForm.elements.text.focus();
+        return;
+      }
+      if (!targetSceneId) {
+        showStatus("Select a target scene.", "error");
+        choiceForm.elements.targetSceneId.focus();
+        return;
+      }
+
+      addChoice.disabled = true;
+      showStatus("Adding choice…", "loading");
+      try {
+        await requestJson(`/api/scenes/${id}/choices`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, targetSceneId: Number(targetSceneId) }),
+        });
+        await loadSceneEditor(id, "Choice added.");
+      } catch (error) {
+        showStatus(error.message, "error");
+        addChoice.disabled = false;
+      }
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -364,13 +504,92 @@ async function loadSceneEditor(id) { // load and edit one scene
       }
     });
 
-    showStatus("Scene loaded.", "success");
+    showStatus(successMessage, "success");
   } catch (error) {
     showStatus(error.message, "error");
   }
 }
 
-if (sceneId) {
+async function loadPlayer(id) {
+  showStatus("Loading playthrough…", "loading");
+  app.replaceChildren();
+
+  try {
+    const play = await requestJson(`/api/plays/${id}`);
+    addPageTitle(play.story.title, "/", "All stories");
+
+    const sceneSection = element("section", undefined, "scene-section");
+    sceneSection.append(element("h3", play.currentScene.title));
+    sceneSection.append(element("p", play.currentScene.body));
+
+    if (play.currentScene.isEnding) {
+      sceneSection.append(element("p", "The End.", "badge"));
+      const replay = element("button", "Play again");
+      replay.type = "button";
+      sceneSection.append(replay);
+      replay.addEventListener("click", async () => {
+        replay.disabled = true;
+        showStatus("Starting a new playthrough…", "loading");
+        try {
+          const newPlay = await requestJson("/api/plays", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ storyId: play.storyId }),
+          });
+          window.location.assign(`/?play=${newPlay.id}`);
+        } catch (error) {
+          showStatus(error.message, "error");
+          replay.disabled = false;
+        }
+      });
+    } else if (play.currentScene.choicesFrom.length > 0) {
+      const choicesList = element("ul", undefined, "story-list");
+      const choiceButtons = [];
+
+      for (const choice of play.currentScene.choicesFrom) {
+        const item = element("li");
+        const button = element("button", choice.text);
+        button.type = "button";
+        choiceButtons.push(button);
+        item.append(button);
+        choicesList.append(item);
+
+        button.addEventListener("click", async () => {
+          for (const choiceButton of choiceButtons) {
+            choiceButton.disabled = true;
+          }
+          showStatus("Moving to the next scene…", "loading");
+          try {
+            await requestJson(`/api/plays/${id}/choices`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ choiceId: choice.id }),
+            });
+            await loadPlayer(id);
+          } catch (error) {
+            showStatus(error.message, "error");
+            for (const choiceButton of choiceButtons) {
+              choiceButton.disabled = false;
+            }
+          }
+        });
+      }
+
+      sceneSection.append(choicesList);
+    } else {
+      sceneSection.append(element("p", "No choices are available."));
+    }
+
+    app.append(sceneSection);
+    showStatus("Playthrough loaded.", "success");
+  } catch (error) {
+    showStatus(error.message, "error");
+  }
+}
+
+if (playId) {
+  loadPlayer(playId);
+} else if (sceneId) {
   loadSceneEditor(sceneId);
 } else if (storyId) {
   loadStoryEditor(storyId);
