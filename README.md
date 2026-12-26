@@ -79,11 +79,16 @@ npx prisma migrate dev --name describe-the-change
 
 ## Current functionality
 
-- `GET /api/stories` returns all stories as JSON.
+- `GET /api/stories` returns stories as paginated JSON. It supports `q`,
+  `published`, `page`, and `perPage` query parameters; page size is capped at
+  50.
 - `POST /api/stories` creates a story from a non-empty `title` and optional
   `summary`.
 - `GET /api/stories/:id` returns a story and its scenes.
 - `PATCH` and `DELETE /api/stories/:id` update or remove a story.
+- `POST /api/stories/:id/publish` publishes only stories with a start scene,
+  all scenes reachable from it, and no non-ending scene without an outgoing
+  choice. A `409` response includes the offending `unreachable` and `deadEnds`.
 - `GET` and `POST /api/stories/:id/scenes` list or create its scenes.
 - `GET`, `PATCH`, and `DELETE /api/scenes/:id` read, update, or remove a scene.
 - `GET /api/scenes/:id` includes outgoing choices and their target scenes.
@@ -92,16 +97,18 @@ npx prisma migrate dev --name describe-the-change
 - `POST /api/plays` starts a playthrough for a published story with a start
   scene. `GET /api/plays/:id` reads its current state, and
   `POST /api/plays/:id/choices` advances it.
-- The home page lists and creates stories. The story editor updates story
-  details, sets its start scene, and creates or deletes scenes. Each scene has
-  an editor for its title, text, ending flag, and outgoing choices. The player
-  can start a story, make choices, and replay after reaching an ending.
+- The home page lists, searches, filters, and creates stories. The story editor
+  updates story details, sets its start scene, publishes the story, and creates
+  or deletes scenes. Each scene has an editor for its title, text, ending flag,
+  and outgoing choices. The player can start a published story, make choices,
+  and replay after reaching an ending.
 
 The API rejects malformed IDs and invalid fields with a readable JSON error.
-Deleting a story or scene returns an empty `204` response. Scene deletion also
-clears a story's start-scene reference and removes choices and playthroughs
-attached to the scene. Story publishing and pagination/filtering of the story
-list are not implemented yet.
+Deleting a story or scene returns an empty `204` response. Deleting a scene
+clears a story's start-scene reference and removes choices attached to the
+scene. Current limitation: deleting a scene used by a playthrough currently
+cascades to that playthrough; the required behavior is to reject that deletion
+with `409`.
 
 The optional `Story.startScene` and the `Story.scenes` collection use distinct
 named relations because both connect `Story` and `Scene`. The two `Choice`
@@ -109,6 +116,34 @@ relations to `Scene` are named `ChoiceSource` and `ChoiceTarget`. Deleting a
 story cascades to its scenes; deleting a scene cascades to choices attached as
 either source or target; deleting a start scene clears `startSceneId` with
 `SetNull`.
+
+## Contributors and design decisions
+
+Story graph validation and bounded story-list pagination are implemented. The
+full Level 18 checklist has not yet been verified.
+
+- Vatsal: Story and Scene foundation and CRUD, graph validation and publishing
+  (Rule 3), and story-list filtering and pagination.
+- Sebastian S.: Choice API and same-story validation (Rule 1), Playthrough model
+  and API validation (Rule 2), and the Choice editor and Player interface.
+
+The named Prisma relations are needed because Story refers to Scene as both its
+scene collection and its optional start scene, and Choice has separate source
+and target Scene relations. Invalid request data uses `400`; missing records
+use `404`. An illegal playthrough move uses `409` because the request is valid
+but conflicts with the server-stored current scene. An invalid graph also uses
+`409` because publishing cannot proceed until the story is fixed.
+
+Deleting a story cascades to its scenes and playthroughs because those records
+belong to that story. Deleting a scene cascades to choices attached as either
+source or target, and deleting the start scene clears `startSceneId` with
+`SetNull` so the story remains editable. The current-scene playthrough cascade
+is a known mismatch with the intended `409` protection and must be fixed before
+claiming the full Level 18 checklist.
+
+Other remaining hand-in checks include confirming the complete workflow from a
+clean clone, documenting both contributors' full names, and providing the
+required demonstration video and live presentation.
 
 ## Git hooks
 

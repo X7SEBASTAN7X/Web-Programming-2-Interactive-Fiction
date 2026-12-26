@@ -1,6 +1,7 @@
 import express from "express";
 import { nextTick } from "node:process";
 import { fileURLToPath } from "node:url";
+import { analyzeStoryGraph } from "./story-graph.js";
 
 const publicDirectory = fileURLToPath(new URL("../public/", import.meta.url)); // locate browser files
 
@@ -81,9 +82,68 @@ export function createApp(prisma) { // create the api and page server
   app.use(express.static(publicDirectory)); // serve the browser page
 
   app.get("/api/stories", async (request, response, next) => { // list stories
+    const pageValue = request.query.page ?? "1";
+    const perPageValue = request.query.perPage ?? "10";
+    const page = typeof pageValue === "string" ? parseId(pageValue) : null;
+    const requestedPerPage = typeof perPageValue === "string"
+      ? parseId(perPageValue)
+      : null;
+    const publishedValue = request.query.published;
+    const queryValue = request.query.q ?? "";
+
+    if (page === null || requestedPerPage === null) {
+      sendInvalidInput(response, "page and perPage must be positive integers.");
+      return;
+    }
+    if (
+      publishedValue !== undefined &&
+      publishedValue !== "true" &&
+      publishedValue !== "false"
+    ) {
+      sendInvalidInput(response, "published must be true or false.");
+      return;
+    }
+    if (typeof queryValue !== "string") {
+      sendInvalidInput(response, "q must be a single string.");
+      return;
+    }
+
+    const perPage = Math.min(requestedPerPage, 50);
+    const skip = (page - 1) * perPage;
+    if (!Number.isSafeInteger(skip)) {
+      sendInvalidInput(response, "page is too large.");
+      return;
+    }
+
+    const where = {};
+    if (publishedValue !== undefined) {
+      where.published = publishedValue === "true";
+    }
+    const query = queryValue.trim();
+    if (query) {
+      where.OR = [
+        { title: { contains: query } },
+        { summary: { contains: query } },
+      ];
+    }
+
     try {
-      const stories = await prisma.story.findMany({ orderBy: { id: "asc" } });
-      response.json(stories); // return the story list
+      const [total, items] = await Promise.all([
+        prisma.story.count({ where }),
+        prisma.story.findMany({
+          where,
+          orderBy: { id: "asc" },
+          skip,
+          take: perPage,
+        }),
+      ]);
+      response.json({
+        items,
+        page,
+        perPage,
+        total,
+        totalPages: Math.ceil(total / perPage),
+      });
     } catch (error) {
       next(error);
     }
@@ -216,6 +276,62 @@ export function createApp(prisma) { // create the api and page server
 
       const updatedStory = await prisma.story.update({ where: { id }, data });
       response.json(updatedStory);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/stories/:id/publish", async (request, response, next) => {
+    const id = requireId(request, response, "Story");
+    if (id === null) return;
+
+    try {
+      const story = await prisma.story.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          startSceneId: true,
+          scenes: {
+            orderBy: { id: "asc" },
+            select: {
+              id: true,
+              title: true,
+              isEnding: true,
+              choicesFrom: { select: { targetSceneId: true } },
+            },
+          },
+        },
+      });
+      if (!story) {
+        response.status(404).json({ error: "Story not found." });
+        return;
+      }
+
+      const graph = analyzeStoryGraph(story);
+      if (
+        !graph.startSceneExists ||
+        graph.unreachable.length > 0 ||
+        graph.deadEnds.length > 0
+      ) {
+        const error = graph.startSceneExists
+          ? "this story cannot be published"
+          : "this story cannot be published: a start scene must be set in this story";
+        response.status(409).json({
+          error,
+          details: {
+            startSceneMissing: !graph.startSceneExists,
+            unreachable: graph.unreachable,
+            deadEnds: graph.deadEnds,
+          },
+        });
+        return;
+      }
+
+      const publishedStory = await prisma.story.update({
+        where: { id },
+        data: { published: true },
+      });
+      response.json(publishedStory);
     } catch (error) {
       next(error);
     }
