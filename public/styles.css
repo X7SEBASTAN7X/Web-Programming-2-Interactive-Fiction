@@ -101,6 +101,11 @@ button:disabled {
   color: #a32020;
 }
 
+.action-error {
+  margin: 0;
+  color: #a32020;
+}
+
 .badge {
   color: #20662e;
   font-size: 0.9rem;
