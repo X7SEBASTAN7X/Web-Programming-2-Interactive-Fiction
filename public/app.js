@@ -71,7 +71,9 @@ async function requestJson(url, options) { // make a checked api request
   }
 
   if (!response.ok) {
-    throw new Error(result.error ?? `Request failed (${response.status}).`);
+    const error = new Error(result.error ?? `Request failed (${response.status}).`);
+    error.details = result.details;
+    throw error;
   }
   return result;
 }
@@ -86,12 +88,25 @@ function addPageTitle(title, backHref, backText = "All stories") { // add page n
   app.append(heading);
 }
 
-async function loadStoryList(successMessage = "Stories loaded.") { // show all stories
+async function loadStoryList(successMessage = "Stories loaded.", page = 1, filters = {}) {
   showStatus("Loading stories…", "loading");
   app.replaceChildren();
 
   try {
-    const stories = await requestJson("/api/stories");
+    const currentFilters = {
+      q: filters.q ?? "",
+      published: filters.published ?? "",
+    };
+    const query = new URLSearchParams({
+      page: String(page),
+      perPage: "10",
+    });
+    if (currentFilters.q.trim()) query.set("q", currentFilters.q.trim());
+    if (currentFilters.published) {
+      query.set("published", currentFilters.published);
+    }
+
+    const result = await requestJson(`/api/stories?${query}`);
     addPageTitle("Stories");
 
     const form = element("form", undefined, "editor-form");
@@ -101,8 +116,36 @@ async function loadStoryList(successMessage = "Stories loaded.") { // show all s
     addButton(form, "Create story");
     app.append(form);
 
+    const filterForm = element("form", undefined, "editor-form");
+    filterForm.append(element("h3", "Filter stories"));
+    addField(filterForm, "Search", "q", currentFilters.q);
+    addField(
+      filterForm,
+      "Publication status",
+      "published",
+      currentFilters.published,
+      {
+        type: "select",
+        values: [
+          { value: "", label: "All stories" },
+          { value: "true", label: "Published" },
+          { value: "false", label: "Draft" },
+        ],
+      },
+    );
+    addButton(filterForm, "Apply filters");
+    app.append(filterForm);
+
+    filterForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      loadStoryList("Stories loaded.", 1, {
+        q: filterForm.elements.q.value,
+        published: filterForm.elements.published.value,
+      });
+    });
+
     const list = element("ul", undefined, "story-list");
-    for (const story of stories) {
+    for (const story of result.items) {
       const item = element("li");
       item.append(element("strong", story.title));
       if (story.summary) item.append(element("p", story.summary));
@@ -130,10 +173,34 @@ async function loadStoryList(successMessage = "Stories loaded.") { // show all s
       item.append(playButton);
       list.append(item);
     }
-    if (stories.length === 0) {
-      list.append(element("li", "No stories yet."));
+    if (result.items.length === 0) {
+      list.append(element("li", result.total === 0 && !currentFilters.q && !currentFilters.published
+        ? "No stories yet."
+        : "No stories match these filters."));
     }
     app.append(list);
+
+    const pagination = element("div", undefined, "story-list");
+    const previous = element("button", "Previous");
+    previous.type = "button";
+    previous.disabled = result.page <= 1;
+    previous.addEventListener("click", () => {
+      loadStoryList("Stories loaded.", result.page - 1, currentFilters);
+    });
+    const pageStatus = element(
+      "span",
+      result.total === 0
+        ? "No matching stories."
+        : `Page ${result.page} of ${result.totalPages} (${result.total} stories)`,
+    );
+    const next = element("button", "Next");
+    next.type = "button";
+    next.disabled = result.page >= result.totalPages;
+    next.addEventListener("click", () => {
+      loadStoryList("Stories loaded.", result.page + 1, currentFilters);
+    });
+    pagination.append(previous, pageStatus, next);
+    app.append(pagination);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -156,7 +223,7 @@ async function loadStoryList(successMessage = "Stories loaded.") { // show all s
             summary: form.elements.summary.value.trim() || null,
           }),
         });
-        await loadStoryList(`Created "${story.title}".`);
+        await loadStoryList(`Created "${story.title}".`, page, currentFilters);
       } catch (error) {
         showStatus(error.message, "error");
       } finally {
@@ -164,7 +231,9 @@ async function loadStoryList(successMessage = "Stories loaded.") { // show all s
       }
     });
 
-    showStatus(stories.length === 0 ? "No stories yet." : successMessage, "success");
+    showStatus(result.items.length === 0 && result.total === 0
+      ? "No stories found."
+      : successMessage, "success");
   } catch (error) {
     showStatus(error.message, "error");
   }
@@ -200,7 +269,14 @@ async function loadStoryEditor(id, successMessage = "Story loaded.") { // load s
     const deleteStory = element("button", "Delete story", "danger");
     deleteStory.type = "button";
     form.append(deleteStory);
+    const publishStory = element("button", "Publish story");
+    publishStory.type = "button";
+    form.append(publishStory);
     app.append(form);
+
+    const publishFeedback = element("section", undefined, "scene-section");
+    publishFeedback.hidden = true;
+    app.append(publishFeedback);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -243,6 +319,43 @@ async function loadStoryEditor(id, successMessage = "Story loaded.") { // load s
       } catch (error) {
         showStatus(error.message, "error");
         deleteStory.disabled = false;
+      }
+    });
+
+    publishStory.addEventListener("click", async () => {
+      publishStory.disabled = true;
+      publishFeedback.hidden = true;
+      publishFeedback.replaceChildren();
+      showStatus("Publishing story…", "loading");
+      try {
+        await requestJson(`/api/stories/${id}/publish`, { method: "POST" });
+        await loadStoryEditor(id, "Story published.");
+      } catch (error) {
+        showStatus(error.message, "error");
+        if (error.details) {
+          publishFeedback.append(element("h3", "Fix these issues before publishing"));
+
+          for (const [field, heading] of [
+            ["unreachable", "Unreachable scenes"],
+            ["deadEnds", "Dead ends"],
+          ]) {
+            const scenes = error.details[field] ?? [];
+            if (scenes.length === 0) continue;
+
+            publishFeedback.append(element("h4", heading));
+            const list = element("ul", undefined, "story-list");
+            for (const scene of scenes) {
+              list.append(element("li", `${scene.title} (#${scene.id})`));
+            }
+            publishFeedback.append(list);
+          }
+
+          if (error.details.startSceneMissing) {
+            publishFeedback.append(element("p", "Choose a start scene before publishing."));
+          }
+          publishFeedback.hidden = false;
+        }
+        publishStory.disabled = false;
       }
     });
 
