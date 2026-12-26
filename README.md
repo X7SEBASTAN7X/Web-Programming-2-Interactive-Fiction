@@ -14,10 +14,10 @@ From a clean clone, install dependencies:
 npm install
 ```
 
-Create a `.env` file in the project root:
+Create your local `.env` file from the example:
 
-```env
-DATABASE_URL="file:./dev.db"
+```bash
+cp .env.example .env
 ```
 
 Generate Prisma Client and apply the committed database migrations:
