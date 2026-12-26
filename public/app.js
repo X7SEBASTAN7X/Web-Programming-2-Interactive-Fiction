@@ -18,7 +18,11 @@ function element(tag, text, className) { // create safe page elements
 }
 
 function addField(form, labelText, name, value, options = {}) { // add a labeled form field
-  const label = element("label", labelText);
+  const label = element(
+    "label",
+    labelText,
+    options.type === "checkbox" ? "checkbox-field" : undefined,
+  );
   let input;
 
   if (options.type === "textarea") {
@@ -368,9 +372,18 @@ async function loadStoryEditor(id, successMessage = "Story loaded.") { // load s
       link.href = `/?scene=${scene.id}`;
       item.append(link);
       if (scene.isEnding) item.append(element("span", "Ending", "badge"));
+      const choices = scene.choicesFrom.length > 0
+        ? scene.choicesFrom
+          .map((choice) => `${choice.text} → ${choice.targetScene.title}`)
+          .join("; ")
+        : "No choices.";
+      item.append(element("p", `Choices: ${choices}`));
 
       const remove = element("button", "Delete", "danger");
       remove.type = "button";
+      const removeMessage = element("p", undefined, "action-error");
+      removeMessage.setAttribute("role", "alert");
+      removeMessage.hidden = true;
       remove.addEventListener("click", async () => {
         if (!window.confirm(`Delete the scene "${scene.title}"?`)) return;
         remove.disabled = true;
@@ -380,10 +393,12 @@ async function loadStoryEditor(id, successMessage = "Story loaded.") { // load s
           await loadStoryEditor(id, "Scene deleted.");
         } catch (error) {
           showStatus(error.message, "error");
+          removeMessage.textContent = error.message;
+          removeMessage.hidden = false;
           remove.disabled = false;
         }
       });
-      item.append(remove);
+      item.append(remove, removeMessage);
       sceneList.append(item);
     }
     if (story.scenes.length === 0) sceneList.append(element("li", "No scenes yet."));
@@ -455,7 +470,10 @@ async function loadSceneEditor(id, successMessage = "Scene loaded.") { // load a
 
     const remove = element("button", "Delete scene", "danger");
     remove.type = "button";
-    form.append(remove);
+    const removeMessage = element("p", undefined, "action-error");
+    removeMessage.setAttribute("role", "alert");
+    removeMessage.hidden = true;
+    form.append(remove, removeMessage);
     app.append(form);
 
     const choicesSection = element("section", undefined, "scene-section");
@@ -613,6 +631,8 @@ async function loadSceneEditor(id, successMessage = "Scene loaded.") { // load a
         window.location.assign(`/?story=${scene.storyId}`);
       } catch (error) {
         showStatus(error.message, "error");
+        removeMessage.textContent = error.message;
+        removeMessage.hidden = false;
         remove.disabled = false;
       }
     });

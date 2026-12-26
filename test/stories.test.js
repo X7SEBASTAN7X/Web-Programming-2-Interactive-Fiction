@@ -317,12 +317,20 @@ test("POST /api/stories rejects invalid titles with a JSON error", async () => {
 test("story routes read scenes and reject malformed or missing ids", async () => { // check story reads
   const story = await createStory("A story to read");
   const scene = await createScene(story.id);
+  const target = await createScene(story.id, { title: "The Hall" });
+  const choice = await createChoice(scene.id, "Open the door", target.id);
   const response = await fetch(`${baseUrl}/api/stories/${story.id}`);
 
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.title, story.title);
-  assert.deepEqual(result.scenes.map(({ id }) => id), [scene.id]);
+  assert.deepEqual(result.scenes.map(({ id }) => id), [scene.id, target.id]);
+  assert.deepEqual(result.scenes[0].choicesFrom, [{
+    id: choice.id,
+    text: choice.text,
+    targetScene: { id: target.id, title: "The Hall" },
+  }]);
+  assert.deepEqual(result.scenes[1].choicesFrom, []);
 
   await assertJsonError(await fetch(`${baseUrl}/api/stories/nope`), 400);
   await assertJsonError(await fetch(`${baseUrl}/api/stories/999999`), 404);
