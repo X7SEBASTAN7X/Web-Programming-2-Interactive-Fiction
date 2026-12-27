@@ -121,31 +121,37 @@ either source or target; deleting a start scene clears `startSceneId` with
 
 ## Contributors and design decisions
 
-Story graph validation and bounded story-list pagination are implemented. The
-full Level 18 checklist has not yet been verified.
+We believe the project reaches **Level 18**: full CRUD for stories, scenes, and
+choices; server-enforced rules for cross-story choices (`400`), illegal moves
+(`409`), and story graph validation (`409` with `unreachable` and `deadEnds`);
+bounded story-list pagination; centralized Prisma error mapping; and automated
+unit and HTTP tests (`npm test`). It also includes a medieval seed story.
 
 - Vatsal Rana: Story and Scene foundation and CRUD, graph validation and publishing
   (Rule 3), and story-list filtering and pagination.
 - Sebastian Seingier: Choice API and same-story validation (Rule 1), Playthrough model
   and API validation (Rule 2), and the Choice editor and Player interface.
 
-The named Prisma relations are needed because Story refers to Scene as both its
-scene collection and its optional start scene, and Choice has separate source
-and target Scene relations. Invalid request data uses `400`; missing records
-use `404`. An illegal playthrough move uses `409` because the request is valid
-but conflicts with the server-stored current scene. An invalid graph also uses
-`409` because publishing cannot proceed until the story is fixed.
+The start scene is stored as a nullable `startSceneId` on `Story` instead of an
+`isStart` flag on `Scene`, because a story is created before its scenes exist
+and the schema then guarantees at most one start scene per story. Because both
+`Story.scenes` and `Story.startScene` link `Story` and `Scene`, and `Choice` has
+both `sourceScene` and `targetScene` links to `Scene`, those Prisma relations
+are named explicitly.
+
+Invalid request data uses `400`, missing records use `404`, and an illegal
+playthrough move uses `409` because the payload is valid (`choiceId`) but
+conflicts with the current scene stored in the database. An invalid graph also
+uses `409` because publishing conflicts with the current story structure.
 
 Deleting a story cascades to its scenes and playthroughs because those records
 belong to that story. Deleting a scene cascades to choices attached as either
 source or target, and deleting the start scene clears `startSceneId` with
 `SetNull` so the story remains editable. The `Playthrough.currentScene`
-relation uses `Restrict` so deleting a scene cannot silently delete a
+relation uses `Restrict` so deleting a scene cannot silently drop an active
 playthrough; deleting the whole story still cascades to its playthroughs.
 
-Other remaining hand-in checks include confirming the complete workflow from a
-clean clone, documenting both contributors' full names, and providing the
-required demonstration video and live presentation.
+Known issues / unimplemented features: video demonstration.
 
 ## Git hooks
 
