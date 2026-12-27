@@ -20,7 +20,7 @@ Create your local `.env` file from the example:
 cp .env.example .env
 ```
 
-Generate Prisma Client and apply the committed database migrations:
+Generate Prisma Client, apply the committed database migrations, and seed the sample story:
 
 ```bash
 npm run setup
@@ -34,7 +34,9 @@ npm start
 
 Open <http://localhost:3000>. Set `PORT` to use a different port.
 
-The setup script runs `prisma generate` followed by `prisma migrate deploy`.
+The setup script runs `prisma generate`, `prisma migrate deploy`, and
+`prisma db seed` (which adds one short playable medieval story if the database
+is empty).
 The Prisma 7 schema keeps the SQLite provider in `prisma/schema.prisma`, while
 `prisma7.config.ts` reads `DATABASE_URL` for CLI operations. The application
 uses the `@prisma/adapter-better-sqlite3` driver adapter:
@@ -122,9 +124,9 @@ either source or target; deleting a start scene clears `startSceneId` with
 Story graph validation and bounded story-list pagination are implemented. The
 full Level 18 checklist has not yet been verified.
 
-- Vatsal: Story and Scene foundation and CRUD, graph validation and publishing
+- Vatsal Rana: Story and Scene foundation and CRUD, graph validation and publishing
   (Rule 3), and story-list filtering and pagination.
-- Sebastian S.: Choice API and same-story validation (Rule 1), Playthrough model
+- Sebastian Seingier: Choice API and same-story validation (Rule 1), Playthrough model
   and API validation (Rule 2), and the Choice editor and Player interface.
 
 The named Prisma relations are needed because Story refers to Scene as both its
